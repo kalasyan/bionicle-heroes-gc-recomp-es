@@ -1,10 +1,15 @@
 # Provenance
 
-Modified from https://github.com/thebabyhippo303/Bionicle-GC-Recomp at commit `3fec30cf4772ba0dddd810df5aac6b38cffff251`, by the Nimbus Recomp Project, GPL-3.0-only.
+Modified from two repositories of the Nimbus Recomp Project, both GPL-3.0-only:
+
+- https://github.com/thebabyhippo303/Bionicle-heros-recomp at `0e425eb479fda7f2319afbea04d46aa11657dac3`: the port of this game for the USA disc. The lift
+  settings, the icon and the shader list start from it.
+- https://github.com/thebabyhippo303/Bionicle-GC-Recomp at `3fec30cf4772ba0dddd810df5aac6b38cffff251`: `build.py`, the launchers and the Android app,
+  through https://github.com/kalasyan/bionicle-gc-recomp-eu, which added the support for European discs.
 
 ## Game input (not in this repository)
 
-- BIONICLE, GameCube, Europe, `GVOP69`. SHA-256 of `main.dol`: `200f0b26474fd44b85ad80948fcba20150a0a802eca4bc8f81185362581f195f`
+- BIONICLE Heroes, GameCube, USA (revision 1), `GVHE4F`. SHA-256 of `main.dol`: `cbb7c8fbce3175d8130d3a575302fec9e28d2c5917c0f35ccddf62bb82d828ea`
 
 `build.py` checks the game ID and `main.dol` before it uses a disc.
 
@@ -15,7 +20,7 @@ Modified from https://github.com/thebabyhippo303/Bionicle-GC-Recomp at commit `3
 | Host | https://github.com/thebabyhippo303/Kami-No-Shinden | `5edcd97a8040bb4d02544514998df20b15785244`, with `patches/host-pal.patch` |
 | Renderer | https://github.com/thebabyhippo303/eye-of-providence | `v0.1.21` |
 | Lifter | https://github.com/thebabyhippo303/Nimbus-Lifter | `3afce85e80091062fe991789825548c9d95c1408` |
-| Shader list (Android) | https://github.com/thebabyhippo303/Bionicle-GC-Recomp, taken from the `v0.1.1` Android release | `1be64c22a2717ab099360464bc7389ed6f5e894371d48617304cd255e1026cb2` (file SHA-256) |
+| Shader list (Android) | https://github.com/thebabyhippo303/Bionicle-heros-recomp, taken from the `v0.1.1` Android release | `2c48500085f67b906a6645fd417f29419cc1033ce360d879c701e710b27513ef` (file SHA-256) |
 | SDL 3.4.10 | https://github.com/libsdl-org/SDL | `12b34280415ec8418c864408b93d008a20a6530687ee613d60bfbd20411f2785` (archive SHA-256) |
 
 ## Third-party files in this repository

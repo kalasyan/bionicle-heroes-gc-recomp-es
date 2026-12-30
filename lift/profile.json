@@ -3,7 +3,10 @@
   "target": "gc",
   "options": {
     "gx_profile": "gx.json",
+    "known_stops": [
+      "8022299C:00000000"
+    ],
     "modules": "all"
   },
-  "id": "GVOP69"
+  "id": "GVHE4F"
 }
