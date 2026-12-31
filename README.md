@@ -45,7 +45,7 @@ The first game, for its European disc, is in [bionicle-gc-recomp-eu](https://git
 | :--- | :--- |
 | Language | Spanish, except the health warning at the start, which is a picture in English |
 | Speed | The game's own 30 fps, on a 60 Hz picture |
-| Movies, saving and loading | Work |
+| Sound, movies, saving and loading | Work |
 | Memory card messages | The ones for saving, loading and autosave show and fit. The error messages (no card, full or damaged card, formatting) are translated but haven't been seen on a device |
 | Whole game | Not played to the end yet; the detailed checks cover the start of the first level |
 | Linux and Windows | Untested |
