@@ -39,13 +39,19 @@ The first game, for its European disc, is in [bionicle-gc-recomp-eu](https://git
 
 ## Status
 
-**In progress.** On Android (AYN Thor) it runs in Spanish at 60 Hz, with its movies, at the game's own 30 fps. Playing, saving and
-loading work. Only the start of the first level was tried so far, and nobody has checked the sound by ear, though there is some.
-Linux and Windows are untested.
+**Playable on Android** (version 0.1.1, played on an AYN Thor).
 
-The health warning at the start is a picture in English. The Spanish memory card messages are new in
-0.1.1. On the AYN Thor the ones for saving, loading and autosave show and fit. The error messages (no card, full or damaged card,
-formatting) haven't been seen on a device.
+| | |
+| :--- | :--- |
+| Language | Spanish, except the health warning at the start, which is a picture in English |
+| Speed | The game's own 30 fps, on a 60 Hz picture |
+| Movies, saving and loading | Work |
+| Memory card messages | The ones for saving, loading and autosave show and fit. The error messages (no card, full or damaged card, formatting) are translated but haven't been seen on a device |
+| Whole game | Not played to the end yet; the detailed checks cover the start of the first level |
+| Linux and Windows | Untested |
+
+Known problem: once, the title screen didn't respond to the buttons until the game was reopened. It didn't happen again in ten
+more starts, and the cause is unknown.
 
 ## Building
 
