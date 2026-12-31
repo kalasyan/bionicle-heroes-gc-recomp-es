@@ -1,0 +1,50 @@
+# Spanish for the texts the USA disc has as "n/a" in that column: the GameCube memory card messages and one option.
+# The format is in the host's src/text_overlay.h (patches/host-text.patch). A name instead of a text in quotes takes the disc's own
+# Spanish from another row of the same file. The other texts are this port's. Keep each %s and %i, in the order of the original.
+# Letters: only those the disc's own Spanish uses, so the game's fonts have them.
+
+[gui/strings_TCR_all.csv SPANISH]
+NGC_GAMESAVING PC_GAMESAVING
+NGC_GAMELOADING PC_GAMELOADING
+NGC_AUTOSAVE_CANCEL2 PS2_AUTOSAVE_CANCEL2
+NGC_AUTOSAVE_CANCEL3 PS2_AUTOSAVE_CANCEL3
+NGC_NODATAAVAILABLE "No hay datos de %s en la tarjeta de memoria de la ranura A."
+NGC_FAILEDTOLOAD "Error al cargar desde la tarjeta de memoria de la ranura A."
+NGC_FAILEDTOSAVE "Error al guardar en la tarjeta de memoria de la ranura A."
+NGC_FAILEDTODELETE "Error al borrar el archivo de la tarjeta de memoria de la ranura A."
+NGC_FAILEDTOOVERWRITE "Error al sobrescribir el archivo de la tarjeta de memoria de la ranura A."
+NGC_FAILEDTOCREATE "Error al crear un archivo en la tarjeta de memoria de la ranura A."
+NGC_FAILEDTOFORMAT "Error al formatear la tarjeta de memoria de la ranura A."
+NGC_DONOTREMOVEMEMORYCARD "No toques la tarjeta de memoria ni el botón POWER."
+NGC_NOCARDINSERTED "No hay tarjeta de memoria en la ranura A."
+NGC_BOOTNOCARDINSERTED "No hay tarjeta de memoria en la ranura A."
+NGC_MEMORYCARDISNOTFORMATTED "La tarjeta de memoria de la ranura A está dañada y hay que formatearla."
+NGC_CONFIRMFORMAT "¿Deseas formatearla?"
+NGC_SPACENEEDED "%s necesita 1 archivo y %i bloques para guardar."
+NGC_CHECKINGMEMORYCARD "Comprobando la tarjeta de memoria de la ranura A."
+NGC_NOTENOUGHSPACE "No hay espacio suficiente en la tarjeta de memoria de la ranura A."
+# The game shows the next two as one sentence, with its saving icon between them.
+NGC_AUTOSAVE_ENABLED "%s guarda tu progreso de forma automática. Cuando veas este icono,"
+NGC_AUTOSAVE_WARNING "se está guardando en la tarjeta de memoria de la ranura A. No toques la tarjeta de memoria ni el botón POWER mientras se vea el icono."
+NGC_AUTOSAVE_CANCEL1 "Se ha extraído o cambiado la tarjeta de memoria de la ranura A."
+NGC_CREATING "Creando el archivo..."
+NGC_CREATECOMPLETE "Archivo creado."
+NGC_MEMORYCARDHASNOFILE "No hay ningún archivo en la tarjeta de memoria de la ranura A."
+NGC_CONFIRMCREATE "¿Crear un archivo en la tarjeta de memoria de la ranura A?"
+NGC_FILECORRUPTED "El archivo de %s en la tarjeta de memoria de la ranura A está dañado. Hay que borrarlo."
+NGC_DELETEFILE "Borrar archivo"
+NGC_WRONGDEVICE "El dispositivo de la ranura A no es válido. Inserta una tarjeta de memoria en la ranura A."
+NGC_ERASEDATAWARNING "Al formatear la tarjeta de memoria de la ranura A se borrarán todos los datos guardados. ¿Continuar?"
+NGC_MANAGEMEMORYCARD "Gestionar tarjeta de memoria"
+NGC_BROKENCARD "La tarjeta de memoria de la ranura A está dañada y no se puede usar."
+NGC_CARDCHANGED "Se ha cambiado la tarjeta de memoria de la ranura A."
+NGC_FORMATMEMORYCARD "Formatear tarjeta de memoria"
+NGC_FORMATTINGCOMPLETE "Tarjeta de memoria de la ranura A formateada."
+NGC_DELETECOMPLETE "Archivo borrado de la tarjeta de memoria de la ranura A."
+NGC_AUTOSAVE_BOOTWARN1 "%s usa la función de autoguardado."
+NGC_AUTOSAVE_BOOTWARN2 "Para guardar la partida necesitas una tarjeta de memoria en la ranura A."
+NGC_AUTOSAVE_BOOTWARN3 "Si extraes la tarjeta de memoria, se desactivará el autoguardado."
+NGC_AUTOSAVE_BOOTWARN4 "Para volver a activarlo, inserta una tarjeta de memoria en la ranura A y guarda o carga una partida, o actívalo en el menú Opciones."
+
+[gui/strings_bio.csv SPANISH]
+RUMBLE VIBRATION

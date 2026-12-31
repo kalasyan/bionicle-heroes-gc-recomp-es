@@ -28,7 +28,10 @@ by them, so please report its problems here and not to them.
   is European. `patches/host-region.patch` adds the option `--console-region pal` to the host, which starts the game as on a
   European console: with `--language es` it's in Spanish, and still runs at 60 Hz. The disc isn't modified.
 - `patches/host-pal.patch` adds European video modes and the console's language setting (`--language`) to the host.
-- The Android app uses both options when the phone is in Spanish. In any other language the game starts in English.
+- The disc has no Spanish for its memory card messages: the game showed "n/a" in their place. `patches/text-es.txt` has our own
+  translation, and `patches/host-text.patch` adds the option `--text-overlay` to the host, which puts those texts in the game's
+  string tables as it reads them. The disc isn't modified here either.
+- The Android app uses these options when the phone is in Spanish. In any other language the game starts in English.
 - `patches/shaders-europe.json` adds to Nimbus's shader list the one this version was seen to use besides.
 - Its own Android package name, so it installs beside the original.
 
@@ -40,8 +43,9 @@ The first game, for its European disc, is in [bionicle-gc-recomp-eu](https://git
 loading work. Only the start of the first level was tried so far, and nobody has checked the sound by ear, though there is some.
 Linux and Windows are untested.
 
-The disc has no Spanish for its memory card messages: the game shows "n/a" in their place. The health warning at the start is a
-picture in English.
+The health warning at the start is a picture in English. The Spanish memory card messages are new in
+0.1.1. On the AYN Thor the ones for saving, loading and autosave show and fit. The error messages (no card, full or damaged card,
+formatting) haven't been seen on a device.
 
 ## Building
 

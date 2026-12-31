@@ -1,0 +1,420 @@
+--- a/src/gc_disc.cpp
++++ b/src/gc_disc.cpp
+@@ -5,6 +5,7 @@
+ #include <algorithm>
+ #include <cstring>
+ #include <fstream>
++#include <utility>
+ 
+ #include "cpu_abi.h"
+ 
+@@ -221,6 +222,11 @@
+         fst_addr = (0x80000000u + ram_size - fst_max) & ~31u;
+         arena_hi = (0x80000000u + ram_size - 12u - fst_max) & ~31u;
+         std::memcpy(ram + (fst_addr - 0x80000000u), b + fst_offset, fst_size);
++        for (const Replacement& r : replaced_) {
++            uint8_t* entry = ram + (fst_addr - 0x80000000u) + (r.file + 1) * 12;
++            wr32be(entry + 4, files_[r.file].offset);
++            wr32be(entry + 8, files_[r.file].length);
++        }
+         bi2_addr = fst_addr - 0x2000u;
+         std::memcpy(ram + (bi2_addr - 0x80000000u), b + 0x440, 0x2000);
+         std::memcpy(ram, b, 0x20); // disc header: id, maker, disc number, version, streaming
+@@ -243,9 +249,47 @@
+     return true;
+ }
+ 
++size_t Disc::find_file(const std::string& name) const {
++    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? char(c + 32) : c; };
++    const auto same = [&](const FileEntry& f) {
++        return !f.is_dir && std::equal(f.name.begin(), f.name.end(), name.begin(), name.end(),
++                                       [&](char a, char b) { return lower(a) == lower(b); });
++    };
++    return size_t(std::find_if(files_.begin(), files_.end(), same) - files_.begin());
++}
++
++bool Disc::read_file(const std::string& name, std::vector<uint8_t>& out) const {
++    const size_t i = find_file(name);
++    if (i == files_.size()) return false;
++    out.resize(files_[i].length);
++    read_at(files_[i].offset, out.data(), out.size());
++    return true;
++}
++
++bool Disc::replace_file(const std::string& name, std::vector<uint8_t> contents) {
++    const size_t i = find_file(name);
++    if (i == files_.size()) return false;
++    replaced_.erase(std::remove_if(replaced_.begin(), replaced_.end(), [&](const Replacement& r) { return r.file == i; }), replaced_.end());
++    uint64_t end = std::max<uint64_t>(image_.size(), 1459978240u); // a whole disc, also when the image is a trimmed one
++    for (const Replacement& r : replaced_)
++        end = std::max<uint64_t>(end, uint64_t(files_[r.file].offset) + r.contents.size());
++    const uint64_t offset = (end + 0x7FFF) & ~uint64_t(0x7FFF);
++    if (offset + contents.size() > 0xFFFFFFFFu) return false;
++    files_[i].offset = uint32_t(offset);
++    files_[i].length = uint32_t(contents.size());
++    replaced_.push_back({i, std::move(contents)});
++    return true;
++}
++
+ void Disc::read_at(uint64_t disc_offset, uint8_t* dst, uint64_t length) const {
+     if (disc_offset >= image_.size()) {
+         std::memset(dst, 0, static_cast<size_t>(length));
++        for (const Replacement& r : replaced_) {
++            const uint64_t first = files_[r.file].offset;
++            if (disc_offset < first || disc_offset >= first + r.contents.size()) continue;
++            const uint64_t skip = disc_offset - first;
++            std::memcpy(dst, r.contents.data() + skip, static_cast<size_t>(std::min<uint64_t>(length, r.contents.size() - skip)));
++        }
+         return;
+     }
+     const uint64_t avail = std::min<uint64_t>(length, image_.size() - disc_offset);
+--- a/src/gc_disc.h
++++ b/src/gc_disc.h
+@@ -40,6 +40,12 @@
+     // DVD/DI device. Offsets past the image read as zero.
+     void read_at(uint64_t disc_offset, uint8_t* dst, uint64_t length) const;
+ 
++    // A file of the disc by its path (folder/name, any case). False if there is none.
++    bool read_file(const std::string& name, std::vector<uint8_t>& out) const;
++    // Gives the game other contents for a file, of any length. They are kept in memory, at an offset past the end of the disc,
++    // and the file table the game gets points there. Call it before write_boot_info.
++    bool replace_file(const std::string& name, std::vector<uint8_t> contents);
++
+     // FST file table helpers (for diagnostics and DVD seek checks).
+     struct FileEntry {
+         std::string name;
+@@ -65,7 +71,13 @@
+     std::string title_;
+     uint32_t dol_offset_ = 0;         // offset of main.dol inside the image
+     uint32_t dol_entry_ = 0;
+-    std::vector<FileEntry> files_;
++    std::vector<FileEntry> files_;    // entry i of the FST is files_[i - 1]
++    size_t find_file(const std::string& name) const;
++    struct Replacement {
++        size_t file;                  // in files_
++        std::vector<uint8_t> contents;
++    };
++    std::vector<Replacement> replaced_;
+ 
+     struct Section {
+         uint32_t file_offset, load_address, length;
+--- a/src/gc_host.cpp
++++ b/src/gc_host.cpp
+@@ -86,6 +86,7 @@
+ #include "console_clock.h"
+ #include "core_identity.h"
+ #include "si_report.h"
++#include "text_overlay.h"
+ #include "replay_proof.h"
+ #include "session_rec.h"
+ #include "picture_hold.h"
+@@ -182,6 +183,7 @@
+     u64 max_seconds = 0;   // wall-clock stop for unattended runs (0 = none)
+     int language = 0;      // the console's language setting (console_region.h)
+     kami::ConsoleRegion console = kami::ConsoleRegion::Disc; // where the console is from
++    std::string text_overlay;  // texts in place of some on the disc (text_overlay.h)
+     bool uncapped = false; // do not pace to guest time
+     int trace_mmio = 0;    // log first N accesses per address
+     int trace_spr = 0;
+@@ -251,6 +253,7 @@
+         else if (a == "--console-region") {
+             if (!kami::console_region(need("--console-region").c_str(), o.console)) die("--console-region expects disc, ntsc or pal");
+         }
++        else if (a == "--text-overlay") o.text_overlay = need("--text-overlay");
+         else if (a == "--uncapped") o.uncapped = true;
+         else if (a == "--trace-mmio") o.trace_mmio = std::atoi(need("--trace-mmio").c_str());
+         else if (a == "--trace-spr") o.trace_spr = std::atoi(need("--trace-spr").c_str());
+@@ -292,6 +295,7 @@
+                 "  --seconds N       stop after N wall seconds\n"
+                 "  --language CODE   the console's language setting: en, de, fr, es, it or nl (default en)\n"
+                 "  --console-region R  the console's region: disc (the same as the disc's, default), ntsc or pal\n"
++                "  --text-overlay FILE  texts to use in place of some in the disc's string tables (src/text_overlay.h)\n"
+                 "  --uncapped        run as fast as possible (benchmarks)\n"
+                 "  --trace-mmio N    log the first N accesses per MMIO address\n"
+                 "  --trace-spr N     log the first N accesses per SPR number\n"
+@@ -5699,6 +5703,23 @@
+     if (!m.disc.load(opt.disc, error)) die(error.c_str());
+     std::fprintf(stderr, "kami-gc: %s (%s) %s\n", m.disc.game_id().c_str(), m.disc.title().c_str(),
+                  m.disc.is_disc() ? "disc image" : "bare DOL");
++    uint64_t text_id = 0;
++    if (!opt.text_overlay.empty()) { // without them the game still works, so a problem here doesn't stop it
++        std::ifstream in(opt.text_overlay, std::ios::binary);
++        const std::string list{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
++        std::vector<kami::TextTable> tables;
++        if (!in.is_open()) std::fprintf(stderr, "[text] cannot open %s\n", opt.text_overlay.c_str());
++        else if (!kami::parse_text_overlay(list, tables, error)) std::fprintf(stderr, "[text] %s\n", error.c_str());
++        for (const kami::TextTable& t : tables) {
++            std::vector<uint8_t> file;
++            if (!m.disc.read_file(t.file, file)) std::fprintf(stderr, "[text] %s isn't on the disc\n", t.file.c_str());
++            else if (!kami::apply_text_table(t, file, error)) std::fprintf(stderr, "[text] %s\n", error.c_str());
++            else if (m.disc.replace_file(t.file, std::move(file))) {
++                std::fprintf(stderr, "[text] %s: %zu texts\n", t.file.c_str(), t.cells.size());
++                text_id = kami::lan_fingerprint(list.data(), list.size());
++            }
++        }
++    }
+ 
+     m.cores.push_back(load_core(opt.core));
+     m.core_lib = m.cores[0].lib;
+@@ -5934,6 +5955,7 @@
+             for (const auto& s : opt.rel_cores) o += "|" + s.substr(0, s.find(':', s.find(':', s.find(':') + 1) + 1));
+             if (opt.language) o += "|language=" + std::to_string(opt.language); // the game can read it, so both sides need the same
+             if (opt.console != kami::ConsoleRegion::Disc) o += pal ? "|console=pal" : "|console=ntsc";
++            if (text_id) o += "|text=" + std::to_string(text_id);
+             id.options = kami::lan_fingerprint(o.data(), o.size());
+         }
+         kami::LanConfig cfg;
+--- a/src/text_overlay.h
++++ b/src/text_overlay.h
+@@ -0,0 +1,149 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// Texts of the port's own in place of cells of the string tables on the disc (UTF-16LE .csv files with a header row and the label
++// in the first column), for messages the disc doesn't have in a language. The disc image isn't modified.
++//
++// The list is a UTF-8 text file:
++//     # a comment
++//     [folder/file.csv COLUMN]     the file on the disc and the column the next lines change
++//     LABEL "text"                 this text
++//     LABEL OTHER                  the text the same column has in the row OTHER
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace kami {
++
++struct TextTable {
++    struct Cell { std::string label, value; bool copy; };
++    std::string file, column;
++    std::vector<Cell> cells;
++};
++
++inline bool parse_text_overlay(const std::string& list, std::vector<TextTable>& out, std::string& error) {
++    out.clear();
++    int number = 0;
++    for (size_t at = 0; at < list.size();) {
++        size_t end = list.find('\n', at);
++        if (end == std::string::npos) end = list.size();
++        std::string line = list.substr(at, end - at);
++        at = end + 1;
++        ++number;
++        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
++        if (line.empty() || line[0] == '#') continue;
++        const size_t space = line[0] == '[' ? line.rfind(' ') : line.find(' ');
++        bool ok = space != std::string::npos && space > 0;
++        if (ok && line[0] == '[') {
++            ok = line.back() == ']' && space > 1 && space + 2 < line.size();
++            if (ok) out.push_back({line.substr(1, space - 1), line.substr(space + 1, line.size() - space - 2), {}});
++        } else if (ok) {
++            std::string value = line.substr(space + 1);
++            const bool copy = value[0] != '"';
++            ok = !out.empty() && (copy ? value.find(' ') == std::string::npos : value.size() >= 2 && value.back() == '"');
++            if (ok) out.back().cells.push_back({line.substr(0, space), copy ? value : value.substr(1, value.size() - 2), copy});
++        }
++        if (!ok) {
++            out.clear();
++            error = "text list, line " + std::to_string(number) + ": not understood";
++            return false;
++        }
++    }
++    return true;
++}
++
++inline bool utf8_to_utf16(const std::string& s, std::u16string& out) {
++    out.clear();
++    for (size_t i = 0; i < s.size();) {
++        const uint8_t c = uint8_t(s[i]);
++        const int more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : -1; // the BMP is all the games have
++        if (more < 0 || i + size_t(more) >= s.size()) return false;
++        uint32_t v = more == 0 ? c : more == 1 ? c & 0x1Fu : c & 0x0Fu;
++        for (int k = 1; k <= more; ++k) {
++            if ((uint8_t(s[i + size_t(k)]) & 0xC0) != 0x80) return false;
++            v = (v << 6) | (uint8_t(s[i + size_t(k)]) & 0x3Fu);
++        }
++        out.push_back(char16_t(v));
++        i += size_t(more) + 1;
++    }
++    return true;
++}
++
++// Makes `file`, as read from the disc, into the file with the table's cells changed; every other byte stays the same.
++// False, with `file` untouched, if it isn't such a table or lacks the column or one of the rows.
++inline bool apply_text_table(const TextTable& table, std::vector<uint8_t>& file, std::string& error) {
++    const auto fail = [&](const std::string& why) { error = table.file + ": " + why; return false; };
++    if (file.size() < 2 || file.size() % 2 || file[0] != 0xFF || file[1] != 0xFE) return fail("not a UTF-16LE file");
++    std::u16string s;
++    for (size_t i = 2; i < file.size(); i += 2) s.push_back(char16_t(file[i] | file[i + 1] << 8));
++
++    using Span = std::pair<size_t, size_t>; // a cell as written, with its quotes
++    std::vector<std::vector<Span>> rows(1);
++    for (size_t i = 0;;) {
++        const size_t first = i;
++        bool quoted = false;
++        for (; i < s.size() && (quoted || (s[i] != u',' && s[i] != u'\r' && s[i] != u'\n')); ++i)
++            if (s[i] == u'"') quoted = !quoted;
++        if (quoted) return fail("a quote isn't closed");
++        rows.back().push_back({first, i});
++        if (i == s.size()) break;
++        if (s[i] == u',') { ++i; continue; }
++        i += s[i] == u'\r' && i + 1 < s.size() && s[i + 1] == u'\n' ? 2 : 1;
++        rows.emplace_back();
++    }
++    const auto is = [&](const Span& c, const std::string& name) {
++        size_t a = c.first, b = c.second;
++        if (b - a >= 2 && s[a] == u'"') { ++a; --b; }
++        if (b - a != name.size()) return false;
++        for (size_t i = 0; i < name.size(); ++i)
++            if (s[a + i] != char16_t(uint8_t(name[i]))) return false;
++        return true;
++    };
++    size_t column = 1;
++    while (column < rows[0].size() && !is(rows[0][column], table.column)) ++column;
++    if (column >= rows[0].size()) return fail("no column " + table.column);
++    const auto find = [&](const std::string& label) -> const Span* {
++        for (size_t r = 1; r < rows.size(); ++r)
++            if (is(rows[r][0], label)) return column < rows[r].size() ? &rows[r][column] : nullptr;
++        return nullptr;
++    };
++
++    std::vector<std::pair<Span, std::u16string>> changes;
++    for (const TextTable::Cell& cell : table.cells) {
++        const Span* to = find(cell.label);
++        if (!to) return fail("no row " + cell.label);
++        for (const auto& c : changes)
++            if (c.first == *to) return fail("twice in the list: " + cell.label);
++        std::u16string text;
++        if (cell.copy) {
++            const Span* from = find(cell.value);
++            if (!from) return fail("no row " + cell.value);
++            text = s.substr(from->first, from->second - from->first);
++        } else {
++            std::u16string plain;
++            if (!utf8_to_utf16(cell.value, plain)) return fail("bad UTF-8 in " + cell.label);
++            text = u"\"";
++            for (const char16_t c : plain) text.append(c == u'"' ? 2 : 1, c);
++            text += u'"';
++        }
++        changes.push_back({*to, text});
++    }
++    std::u16string done;
++    for (size_t i = 0; i < s.size() || !changes.empty();) {
++        size_t next = 0;
++        for (size_t k = 1; k < changes.size(); ++k)
++            if (changes[k].first.first < changes[next].first.first) next = k;
++        if (changes.empty()) { done.append(s, i, std::u16string::npos); break; }
++        done.append(s, i, changes[next].first.first - i);
++        done += changes[next].second;
++        i = changes[next].first.second;
++        changes.erase(changes.begin() + std::ptrdiff_t(next));
++    }
++    file.resize(2);
++    for (const char16_t c : done) { file.push_back(uint8_t(c & 0xFF)); file.push_back(uint8_t(c >> 8)); }
++    return true;
++}
++
++} // namespace kami
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -113,3 +113,7 @@
+ add_executable(test_cpu_picture cpu_picture.cpp)
+ target_include_directories(test_cpu_picture PRIVATE ${PROJECT_SOURCE_DIR}/src)
+ add_test(NAME cpu_picture COMMAND test_cpu_picture)
++
++add_executable(test_text_overlay text_overlay.cpp)
++target_link_libraries(test_text_overlay PRIVATE kami_disc)
++add_test(NAME text_overlay COMMAND test_text_overlay)
+--- a/tests/text_overlay.cpp
++++ b/tests/text_overlay.cpp
+@@ -0,0 +1,89 @@
++// SPDX-License-Identifier: GPL-3.0-only
++#include "gc_disc.h"
++#include "text_overlay.h"
++#include <cstdio>
++#include <cstring>
++#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #x); return 1; } } while (0)
++static std::vector<uint8_t> utf16(const std::string& s) {
++    std::u16string w;
++    kami::utf8_to_utf16(s, w);
++    std::vector<uint8_t> out = {0xFF, 0xFE};
++    for (const char16_t c : w) { out.push_back(uint8_t(c & 0xFF)); out.push_back(uint8_t(c >> 8)); }
++    return out;
++}
++static void put32(std::vector<uint8_t>& v, size_t at, uint32_t x) {
++    for (int i = 0; i < 4; ++i) v[at + size_t(i)] = uint8_t(x >> (24 - 8 * i));
++}
++static uint32_t get32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
++
++int main() {
++    using namespace kami;
++    std::vector<TextTable> list;
++    std::string error;
++    CHECK(parse_text_overlay("# own\r\n[gui/a.csv SPANISH]\r\nTWO \"¿Año \"%s\"? \"\r\n\nONE OTHER\n", list, error));
++    CHECK(list.size() == 1 && list[0].file == "gui/a.csv" && list[0].column == "SPANISH" && list[0].cells.size() == 2);
++    CHECK(!list[0].cells[0].copy && list[0].cells[0].value == "¿Año \"%s\"? " && list[0].cells[1].copy);
++    std::vector<TextTable> bad;
++    CHECK(!parse_text_overlay("ONE \"before any file\"\n", bad, error));
++    CHECK(!parse_text_overlay("[a.csv X]\nONE \"open\nTWO \"x\"\n", bad, error) && error == "text list, line 2: not understood");
++    CHECK(!parse_text_overlay("[a.csv]\n", bad, error) && !parse_text_overlay("[a.csv X]\nONE\n", bad, error));
++
++    const std::string head = "\"LABEL\",\"ENGLISH\",\"SPANISH\",\"DANISH\"\r\n,,,\r\n";
++    const std::string text = head + "\"ONE\",\"a, b\",\"n/a\",\"n/a\"\r\n\"TWO\",\"line\r\nTWO\",n/a,\"x\"\r\n\"OTHER\",\"c\",\"Sí\",\"d\"\r\n";
++    std::vector<uint8_t> file = utf16(text);
++    CHECK(apply_text_table(list[0], file, error));
++    CHECK(file == utf16(head + "\"ONE\",\"a, b\",\"Sí\",\"n/a\"\r\n\"TWO\",\"line\r\nTWO\",\"¿Año \"\"%s\"\"? \",\"x\"\r\n\"OTHER\",\"c\",\"Sí\",\"d\"\r\n"));
++    file = utf16(text);
++    for (const char* wrong : {"[gui/a.csv FRENCH]\nONE \"x\"\n", "[gui/a.csv SPANISH]\nONE \"x\"\nTHREE \"x\"\n", "[gui/a.csv SPANISH]\nONE THREE\n",
++                              "[gui/a.csv SPANISH]\nONE \"x\"\nONE \"y\"\n"}) {
++        CHECK(parse_text_overlay(wrong, bad, error) && !apply_text_table(bad[0], file, error) && file == utf16(text));
++    }
++    std::vector<uint8_t> ascii(text.begin(), text.end());
++    CHECK(!apply_text_table(list[0], ascii, error));
++
++    // A disc with that file: the game sees the new one through the file table, and the rest of the disc as it was.
++    std::vector<uint8_t> image(0x4000, 0);
++    std::memcpy(image.data(), "GTSE01", 6);
++    put32(image, 0x1C, 0xC2339F3Du);
++    put32(image, 0x420, 0x2440);                                   // main.dol
++    put32(image, 0x424, 0x3000);                                   // FST
++    const char names[] = "gui\0a.csv\0b.bin";
++    put32(image, 0x428, 48 + sizeof names);
++    put32(image, 0x42C, 48 + sizeof names);
++    put32(image, 0x2440, 0x100); put32(image, 0x2440 + 0x48, 0x80003100u); put32(image, 0x2440 + 0x90, 0x20);
++    put32(image, 0x2440 + 0xE0, 0x80003100u);
++    const uint32_t old_length = uint32_t(utf16(text).size());
++    const uint32_t fst[12] = {0x01000000, 0, 4, 0x01000000, 0, 3, 4, 0x3100, old_length, 10, 0x3800, 16};
++    for (size_t i = 0; i < 12; ++i) put32(image, 0x3000 + 4 * i, fst[i]);
++    std::memcpy(&image[0x3030], names, sizeof names);
++    std::memcpy(&image[0x3100], file.data(), file.size());
++    std::memset(&image[0x3800], 7, 16);
++    const char* path = "text_overlay_test.gcm";
++    std::FILE* f = std::fopen(path, "wb");
++    CHECK(f && std::fwrite(image.data(), 1, image.size(), f) == image.size());
++    std::fclose(f);
++    tnrp::Disc disc;
++    CHECK(disc.load(path, error));
++    std::remove(path);
++    CHECK(disc.read_file("GUI/A.CSV", file) && file == utf16(text) && !disc.read_file("gui", file) && !disc.read_file("a.csv", file));
++    CHECK(disc.read_file("gui/a.csv", file) && apply_text_table(list[0], file, error));
++    CHECK(disc.replace_file("gui/a.csv", std::vector<uint8_t>(0x9000, 1))); // the last one counts
++    CHECK(disc.replace_file("gui/a.csv", file) && !disc.replace_file("gui/c.csv", file));
++    std::vector<uint8_t> ram(0x1800000);
++    CHECK(disc.write_boot_info(ram.data(), 0x1800000, 0x1000000, false, error));
++    const uint8_t* table = ram.data() + (get32(&ram[0x38]) - 0x80000000u);
++    const uint32_t offset = get32(table + 28), length = get32(table + 32);
++    CHECK(offset >= image.size() && offset % 0x8000 == 0 && length == file.size() && length != old_length);
++    CHECK(disc.files()[1].offset == offset && disc.files()[1].length == length);
++    CHECK(std::memcmp(table, &image[0x3000], 28) == 0 && std::memcmp(table + 36, &image[0x3024], 12 + sizeof names) == 0);
++    std::vector<uint8_t> got(length + 32, 0xEE);                   // the game reads whole 32-byte blocks
++    disc.read_at(offset, got.data(), got.size());
++    CHECK(std::memcmp(got.data(), file.data(), length) == 0 && got[length] == 0 && got.back() == 0);
++    disc.read_at(offset + 32, got.data(), 32);                     // from the middle
++    CHECK(std::memcmp(got.data(), file.data() + 32, 32) == 0);
++    disc.read_at(0x3800, got.data(), 32);
++    CHECK(got[0] == 7 && got[15] == 7 && got[16] == 0);
++    disc.read_at(0x3100, got.data(), 32);                          // the original is still there
++    CHECK(std::memcmp(got.data(), &image[0x3100], 32) == 0);
++    return 0;
++}

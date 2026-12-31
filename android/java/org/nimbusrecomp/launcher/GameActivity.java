@@ -83,6 +83,14 @@ public class GameActivity extends SDLActivity {
         if ("es".equals(java.util.Locale.getDefault().getLanguage())) {
             a.add("--language"); a.add("es");
             a.add("--console-region"); a.add("pal");
+            // The memory card messages, which the disc doesn't have in Spanish. Without them the game shows "n/a".
+            File texts = new File(getCodeCacheDir(), "text-es.txt");
+            try (java.io.InputStream in = getAssets().open("text-es.txt")) {
+                java.nio.file.Files.copy(in, texts.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                a.add("--text-overlay"); a.add(texts.getPath());
+            } catch (java.io.IOException e) {
+                android.util.Log.w("tnrp", "no Spanish memory card messages: " + e);
+            }
         }
         a.add("--disc"); a.add(disc != null ? "/proc/self/fd/" + disc.getFd() : "(disc unavailable)");
         a.add("--eop"); a.add(new File(libDir, "libsagas_live_graphics.so").getPath());
