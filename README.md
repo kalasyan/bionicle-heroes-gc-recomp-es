@@ -54,7 +54,7 @@ You need Android 11 or newer on a 64-bit ARM device with Vulkan 1.1, and your ow
 
 ## Status
 
-**Playable on Android** (version 0.1.1, played on an AYN Thor).
+**Playable on Android** (version 0.1.2, tried on an AYN Thor and an AYANEO KONKR Pocket FIT).
 
 | | |
 | :--- | :--- |
