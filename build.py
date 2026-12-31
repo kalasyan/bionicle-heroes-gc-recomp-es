@@ -160,7 +160,7 @@ def fetch_source(key: str, released: bool) -> tuple[Path, Path, str, str]:
 
 
 def patch_host(folder: Path, commit: str, version: str) -> tuple[Path, Path, str, str]:
-    """The host with this port's own changes (patches/host-*.patch: European video timing and console language)."""
+    """The host with this port's own changes (patches/host-*.patch: European video timing, console language and region)."""
     patches = sorted((ROOT / "patches").glob("host-*.patch"))
     if not patches:
         return folder, STACK / f"host-{commit[:12]}.tar.gz", commit, version

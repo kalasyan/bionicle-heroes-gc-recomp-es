@@ -78,9 +78,12 @@ public class GameActivity extends SDLActivity {
         }
         String idle = getIntent().getStringExtra("idle");
         if (idle != null && !idle.trim().isEmpty()) { a.add("--idle"); a.add(idle.trim()); }
-        // The European disc has several languages and picks one from the console's settings: use the phone's.
-        String language = java.util.Locale.getDefault().getLanguage();
-        if (java.util.Arrays.asList("en", "de", "fr", "es", "it", "nl").contains(language)) { a.add("--language"); a.add(language); }
+        // The disc has all its text in Spanish, but the game only asks the console for its language when the console is European
+        // (it still runs at 60 Hz). In any other language the game starts as on an American console, in English.
+        if ("es".equals(java.util.Locale.getDefault().getLanguage())) {
+            a.add("--language"); a.add("es");
+            a.add("--console-region"); a.add("pal");
+        }
         a.add("--disc"); a.add(disc != null ? "/proc/self/fd/" + disc.getFd() : "(disc unavailable)");
         a.add("--eop"); a.add(new File(libDir, "libsagas_live_graphics.so").getPath());
         a.add("--eop-dir"); a.add(Paths.eopDir(this).getPath());

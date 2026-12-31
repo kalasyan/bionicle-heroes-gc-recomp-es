@@ -1,0 +1,146 @@
+--- a/src/console_region.h
++++ b/src/console_region.h
+@@ -42,6 +42,29 @@
+     return false;
+ }
+ 
++// Which console the game runs on. An American game made with the European ones reads the console's language only if the boot ROM
++// left PAL in low memory; the display registers still say NTSC, so the SDK then picks its 60 Hz European mode (EURGB60).
++enum class ConsoleRegion { Disc, Ntsc, Pal };
++inline constexpr bool pal_console(ConsoleRegion console, bool is_disc, char region) {
++    return console == ConsoleRegion::Disc ? is_disc && pal_disc(region) : console == ConsoleRegion::Pal;
++}
++// The display as the boot ROM leaves it: on, with NTSC timing and the retrace interrupts enabled (the values the SDK's __VIInit
++// writes). If it is off, the SDK's VIInit sets it up itself and changes the video mode in low memory to NTSC.
++struct ViRegister { uint16_t offset, value; };
++inline constexpr ViRegister kViBootNtsc[] = {
++    {0x00, 0x0006}, {0x02, 0x0001}, {0x04, 0x4769}, {0x06, 0x01AD}, {0x08, 0x02EA}, {0x0A, 0x5140}, {0x0C, 0x0005},
++    {0x0E, 0x01F6}, {0x10, 0x0004}, {0x12, 0x01F7}, {0x14, 0x410C}, {0x16, 0x410C}, {0x18, 0x40ED}, {0x1A, 0x40ED},
++    {0x30, 0x1107}, {0x32, 0x01AE}, {0x34, 0x1001}, {0x36, 0x0001}, {0x48, 0x2828}};
++
++inline bool console_region(const char* name, ConsoleRegion& out) {
++    if (!name) return false;
++    if (std::strcmp(name, "disc") == 0) out = ConsoleRegion::Disc;
++    else if (std::strcmp(name, "ntsc") == 0) out = ConsoleRegion::Ntsc;
++    else if (std::strcmp(name, "pal") == 0) out = ConsoleRegion::Pal;
++    else return false;
++    return true;
++}
++
+ // The console's language setting (SRAM). -1: not a language a European console has.
+ inline int console_language(const char* code) {
+     static constexpr const char* codes[] = {"en", "de", "fr", "es", "it", "nl"};
+--- a/src/gc_disc.cpp
++++ b/src/gc_disc.cpp
+@@ -1,7 +1,6 @@
+ // SPDX-License-Identifier: GPL-3.0-only
+ // Copyright (c) 2026 The SMS GC TNRP contributors.
+ #include "gc_disc.h"
+-#include "console_region.h"
+ 
+ #include <algorithm>
+ #include <cstring>
+@@ -200,7 +199,7 @@
+     return true;
+ }
+ 
+-bool Disc::write_boot_info(uint8_t* ram, uint32_t ram_size, uint32_t aram_size, std::string& error) const {
++bool Disc::write_boot_info(uint8_t* ram, uint32_t ram_size, uint32_t aram_size, bool pal, std::string& error) const {
+     constexpr uint32_t kBusHz = 162000000u;  // Flipper bus clock
+     constexpr uint32_t kCpuHz = 486000000u;  // Gekko clock (3 x bus)
+     uint32_t fst_addr = 0x80000000u + ram_size; // no FST (bare DOL): arena runs to the top
+@@ -234,7 +233,7 @@
+     wr32be(ram + 0x34, arena_hi);    // ArenaHi
+     wr32be(ram + 0x38, fst_addr);    // FST location
+     wr32be(ram + 0x3C, fst_max);     // FST maximum length
+-    wr32be(ram + 0xCC, is_disc_ && kami::pal_disc(char(image_[3])) ? 1 : 0); // video mode the boot ROM leaves: PAL or NTSC
++    wr32be(ram + 0xCC, pal ? 1 : 0); // video mode the boot ROM leaves: PAL or NTSC
+     wr32be(ram + 0xD0, aram_size);   // ARAM size
+     wr32be(ram + 0xEC, 0x80000000u + ram_size); // top of memory (as the apploader leaves it)
+     wr32be(ram + 0xF0, ram_size);    // simulated memory size
+--- a/src/gc_disc.h
++++ b/src/gc_disc.h
+@@ -18,6 +18,7 @@
+     bool load(const std::string& path, std::string& error);
+ 
+     bool is_disc() const { return is_disc_; }
++    char region() const { return is_disc_ ? char(image_[3]) : 0; } // the disc ID's fourth letter
+     const std::string& game_id() const { return game_id_; }
+     const std::string& title() const { return title_; }
+     uint32_t dol_entry() const { return dol_entry_; }
+@@ -33,7 +34,7 @@
+     // size, video mode, ARAM size, bus and CPU clocks). The SDK reads all
+     // of these in OSInit/DVDInit; a zero bus clock makes every OS alarm
+     // zero ticks long. Returns false on bad data.
+-    bool write_boot_info(uint8_t* ram, uint32_t ram_size, uint32_t aram_size, std::string& error) const;
++    bool write_boot_info(uint8_t* ram, uint32_t ram_size, uint32_t aram_size, bool pal, std::string& error) const;
+ 
+     // Read `length` bytes at a disc byte offset into RAM. Used by the
+     // DVD/DI device. Offsets past the image read as zero.
+--- a/src/gc_host.cpp
++++ b/src/gc_host.cpp
+@@ -181,6 +181,7 @@
+     u64 frames = 0;        // stop after N video fields (0 = run until window closes)
+     u64 max_seconds = 0;   // wall-clock stop for unattended runs (0 = none)
+     int language = 0;      // the console's language setting (console_region.h)
++    kami::ConsoleRegion console = kami::ConsoleRegion::Disc; // where the console is from
+     bool uncapped = false; // do not pace to guest time
+     int trace_mmio = 0;    // log first N accesses per address
+     int trace_spr = 0;
+@@ -247,6 +248,9 @@
+             o.language = kami::console_language(need("--language").c_str());
+             if (o.language < 0) die("--language expects en, de, fr, es, it or nl");
+         }
++        else if (a == "--console-region") {
++            if (!kami::console_region(need("--console-region").c_str(), o.console)) die("--console-region expects disc, ntsc or pal");
++        }
+         else if (a == "--uncapped") o.uncapped = true;
+         else if (a == "--trace-mmio") o.trace_mmio = std::atoi(need("--trace-mmio").c_str());
+         else if (a == "--trace-spr") o.trace_spr = std::atoi(need("--trace-spr").c_str());
+@@ -287,6 +291,7 @@
+                 "  --frames N        stop after N video fields\n"
+                 "  --seconds N       stop after N wall seconds\n"
+                 "  --language CODE   the console's language setting: en, de, fr, es, it or nl (default en)\n"
++                "  --console-region R  the console's region: disc (the same as the disc's, default), ntsc or pal\n"
+                 "  --uncapped        run as fast as possible (benchmarks)\n"
+                 "  --trace-mmio N    log the first N accesses per MMIO address\n"
+                 "  --trace-spr N     log the first N accesses per SPR number\n"
+@@ -5858,7 +5863,10 @@
+         if (ext == ".bik" || ext == ".thp" || ext == ".m2v" || ext == ".sfd")
+             m.movie_ranges.emplace_back(u64(f.offset), u64(f.offset) + u64(f.length));
+     }
+-    if (!m.disc.write_boot_info(m.ram, kRamSize, u32(m.aram.size()), error)) die(error.c_str());
++    const bool pal = kami::pal_console(opt.console, m.disc.is_disc(), m.disc.region());
++    if (!m.disc.write_boot_info(m.ram, kRamSize, u32(m.aram.size()), pal, error)) die(error.c_str());
++    if (opt.console == kami::ConsoleRegion::Pal)
++        for (const kami::ViRegister& r : kami::kViBootNtsc) m.mmio[(0x2000 + r.offset) / 2] = r.value;
+ 
+     // SRAM defaults (language, sound mode, ...): the IPL exposes these
+     // over EXI; seed them from the hashi defaults. Layout in our sram[]
+@@ -5925,6 +5933,7 @@
+             for (const auto& s : opt.rel_images) o += "|" + s;
+             for (const auto& s : opt.rel_cores) o += "|" + s.substr(0, s.find(':', s.find(':', s.find(':') + 1) + 1));
+             if (opt.language) o += "|language=" + std::to_string(opt.language); // the game can read it, so both sides need the same
++            if (opt.console != kami::ConsoleRegion::Disc) o += pal ? "|console=pal" : "|console=ntsc";
+             id.options = kami::lan_fingerprint(o.data(), o.size());
+         }
+         kami::LanConfig cfg;
+--- a/tests/console_region.cpp
++++ b/tests/console_region.cpp
+@@ -17,6 +17,16 @@
+     CHECK(vi_picture_start(0x0005, 0x2828, 0x4E2780, 0x4E2280) == 0x4E2780);  // not interlaced: only the top address counts
+     CHECK(vi_picture_start(0x0101, 0x2850, 0x4E2780, 0x43D200) == 0x4E2780);  // two different pictures
+     CHECK(pal_disc('P') && pal_disc('S') && !pal_disc('E') && !pal_disc('J'));
++    CHECK(pal_console(ConsoleRegion::Disc, true, 'P') && !pal_console(ConsoleRegion::Disc, true, 'E'));
++    CHECK(!pal_console(ConsoleRegion::Disc, false, 'P'));                     // a bare DOL has no region
++    CHECK(pal_console(ConsoleRegion::Pal, true, 'E') && !pal_console(ConsoleRegion::Ntsc, true, 'P'));
++    uint16_t vi[0x40] = {};
++    for (const ViRegister& r : kViBootNtsc) vi[r.offset / 2] = r.value;
++    CHECK((vi[1] & 1) && &vi_timing(vi[1]) == &kViNtsc);                      // on, NTSC
++    CHECK((vi[0x30 / 2] & 0x1000) && (vi[0x34 / 2] & 0x1000));                // both retrace interrupts enabled
++    ConsoleRegion region = ConsoleRegion::Disc;
++    CHECK(console_region("pal", region) && region == ConsoleRegion::Pal);
++    CHECK(!console_region("eu", region) && !console_region(nullptr, region) && region == ConsoleRegion::Pal);
+     CHECK(console_language("es") == 3 && console_language("en") == 0 && console_language("pt") == -1 && console_language(nullptr) == -1);
+     uint8_t want[64], got[64];
+     hashi_sram_defaults(want);

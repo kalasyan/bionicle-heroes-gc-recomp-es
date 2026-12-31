@@ -1,4 +1,6 @@
 {
-  "rows_sha256": "d4893aab020b0380691029aeaf3c878b8b8d5a398566a1d77d302c7f1a0b2cd0",
-  "shaders": []
+  "rows_sha256": "3e1ff840bc73a5df688033a427a7d8f667200db02bd13262f70939472c79b7c3",
+  "shaders": [
+    {"type": 4, "hash": -1926726292546803016, "like": -6802777970026874155, "bytes": {"4": 22}}
+  ]
 }
