@@ -37,6 +37,14 @@ by them, so please report its problems here and not to them.
 
 The first game, for its European disc, is in [bionicle-gc-recomp-eu](https://github.com/kalasyan/bionicle-gc-recomp-eu).
 
+## Playing on Android
+
+You need Android 11 or newer on a 64-bit ARM device with Vulkan 1.1, and your own USA disc.
+
+1. Build the app (see [Building](#building)); there is no ready-made one to download here. Install it.
+2. Open it, tap **Choose Disc…** and pick your disc: ISO, GCM, NKit, RVZ, WIA, CISO or GCZ, or a ZIP, 7z or RAR with one inside.
+3. Set the phone to Spanish to play in Spanish. In any other language the game starts in English.
+
 ## Status
 
 **Playable on Android** (version 0.1.1, played on an AYN Thor).
