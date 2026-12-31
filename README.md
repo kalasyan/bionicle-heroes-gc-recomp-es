@@ -33,6 +33,10 @@ by them, so please report its problems here and not to them.
   string tables as it reads them. The disc isn't modified here either.
 - The Android app uses these options when the phone is in Spanish. In any other language the game starts in English.
 - `patches/shaders-europe.json` adds to Nimbus's shader list the one this version was seen to use besides.
+- The Android app reads the disc you choose through the access Android gives it for that one file. Until 0.1.1 it opened the
+  file again by its path, and Android can refuse that ("The file can't be opened.") to an app without access to all files.
+- On Qualcomm GPUs the Android app sends the draw settings again after each pipeline change (`launcher/android/vk_state.cpp`),
+  as the first game's app does, where an AYN Thor left out parts of the picture. No missing parts were seen in this game.
 - Its own Android package name, so it installs beside the original.
 
 The first game, for its European disc, is in [bionicle-gc-recomp-eu](https://github.com/kalasyan/bionicle-gc-recomp-eu).
