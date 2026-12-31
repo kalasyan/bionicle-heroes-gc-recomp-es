@@ -6,6 +6,8 @@
 
 The native port of *BIONICLE Heroes* by the Nimbus Recomp Project, with the **Spanish texts of the USA disc (`GVHE4F`)** turned on
 
+[![Available on Recompa](https://recompa.app/badge-en.svg)](https://recompa.app/port/bionicle-heroes-recomp/)
+
 </div>
 
 ## Based on Nimbus's port

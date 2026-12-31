@@ -1,0 +1,28 @@
+{
+  "$schema": "https://recompa.app/schema/recompa.json",
+  "format": 1,
+  "name": "BIONICLE Heroes (Spanish)",
+  "game": "BIONICLE Heroes",
+  "original_platform": "gamecube",
+  "type": "recomp",
+  "upstream": "https://github.com/thebabyhippo303/Bionicle-heros-recomp",
+  "license": "GPL-3.0-only",
+  "description": "Native recompilation of the GameCube game with the Spanish texts of the USA disc turned on. It's in Spanish when the device is in Spanish, and in English otherwise. Needs your own USA disc (GVHE4F).",
+  "genres": [
+    "action",
+    "shooter"
+  ],
+  "dual_screen": false,
+  "asset_pattern": "(?i)\\.apk$",
+  "assets": [
+    {
+      "id": "disc",
+      "label": "BIONICLE Heroes USA disc (GameCube, GVHE4F, revision 1)",
+      "accepted": [],
+      "delivery": {
+        "mode": "in_app_picker"
+      },
+      "instructions_md": "You need a dump of your own **USA** disc (code `GVHE4F`, revision 1), as `.iso`, `.gcm`, `.nkit.iso`, `.rvz`, `.wia`, `.ciso`, `.gcz`, `.zip`, `.7z` or `.rar`. Open the app, tap **Choose Disc…** and pick it: the app checks that it's the right version. To play in Spanish, set the device to Spanish."
+    }
+  ]
+}
