@@ -17,7 +17,7 @@ Modified from two repositories of the Nimbus Recomp Project, both GPL-3.0-only:
 
 | Part | Source | Revision |
 | :--- | :--- | :--- |
-| Host | https://github.com/thebabyhippo303/Kami-No-Shinden | `5edcd97a8040bb4d02544514998df20b15785244`, with `patches/host-pal.patch`, `patches/host-region.patch`, `patches/host-text.patch`, `patches/host-z-held-disc.patch` and `patches/host-z-player-order.patch` |
+| Host | https://github.com/thebabyhippo303/Kami-No-Shinden | `5edcd97a8040bb4d02544514998df20b15785244`, with `patches/host-pal.patch`, `patches/host-region.patch`, `patches/host-text.patch`, `patches/host-z-held-disc.patch`, `patches/host-z-player-order.patch` and `patches/host-z-speed.patch` |
 | Renderer | https://github.com/thebabyhippo303/eye-of-providence | `v0.1.21`; in the Android app its library opens Vulkan through ours, see below |
 | Lifter | https://github.com/thebabyhippo303/Nimbus-Lifter | `3afce85e80091062fe991789825548c9d95c1408` |
 | Shader list (Android) | https://github.com/thebabyhippo303/Bionicle-heros-recomp, taken from the `v0.1.1` Android release | `2c48500085f67b906a6645fd417f29419cc1033ce360d879c701e710b27513ef` (file SHA-256) |

@@ -1,0 +1,199 @@
+--- a/src/gc_host.cpp
++++ b/src/gc_host.cpp
+@@ -84,6 +84,7 @@
+ #include "console_region.h"
+ #include "cpu_picture.h"
+ #include "player_order.h"
++#include "work_speed.h"
+ #include "console_clock.h"
+ #include "core_identity.h"
+ #include "si_report.h"
+@@ -6124,6 +6125,7 @@
+     m.schedule(EV_VI, vi_mode(m).half_line_cycles);
+     Placement placement = plan_placement();
+     apply_placement(placement);
++    kami::work_speed::Governor governor(KENV("KAMI_SPEED"));
+     if (!opt.load_state.empty() && !load_state(m, opt.load_state))
+         die("--load-state: the state could not be loaded (see above)");
+     const auto wall_start = std::chrono::steady_clock::now();
+@@ -6456,6 +6458,7 @@
+                 }
+                 g_pace_reset = false;
+             }
++            governor.poll(m.fields, vi_mode(m).hz, target_speed, m.slept);
+             const double dt = std::chrono::duration<double>(t - last_t).count();
+             if (dt >= 1.0) {
+                 apply_placement(placement); // renderer workers that appeared since
+--- /dev/null
++++ b/src/work_speed.h
+@@ -0,0 +1,132 @@
++// SPDX-License-Identifier: GPL-3.0-only
++#pragma once
++// Asks the system for CPU speed when the game falls behind.
++// The CPU thread and the GX thread wait for each other many times per field, so neither ever fills its core. A frequency governor
++// that goes by load then settles on a low clock although the game runs too slowly: a KONKR Pocket FIT kept its fastest core near
++// 0.8 of 3.3 GHz while the game ran at 60%. So the threads that make the picture get a lower limit for the load the scheduler
++// assumes (uclamp), as high as the fields' work time needs and no higher. Android's performance hints did nothing on that device.
++// The policy is plain code (tests/work_speed.cpp); the system call is Android only. KAMI_SPEED=off turns it off.
++#include <algorithm>
++#include <cstdint>
++
++namespace kami::work_speed {
++
++// The part of a field the work should take: the rest is room for uneven fields.
++constexpr double kAim = 0.80;
++
++inline int64_t target_ns(double vi_hz, double speed) { // 0: no deadline (uncapped)
++    return vi_hz > 0 && speed > 0 ? int64_t(1e9 / (vi_hz * speed) * kAim) : 0;
++}
++
++// Lower limit of the threads' load, 0..1024. Up at once when fields run late, down slowly when there is room.
++struct Floor {
++    int level = 0;
++    int calm = 0;
++    // `work`: the average of the last fields' work time as a part of target_ns
++    int step(double work) {
++        if (work > 1.0) {
++            level = std::min(1024, std::max(level + 64, int(std::max(level, 256) * std::min(work, 2.0))));
++            calm = 0;
++        } else if (work < 0.80 && ++calm >= 5) {
++            level = level > 48 ? level - 48 : 0;
++            calm = 0;
++        } else if (work >= 0.80) {
++            calm = 0;
++        }
++        return level;
++    }
++};
++
++} // namespace kami::work_speed
++
++#ifdef __ANDROID__
++#include <cerrno>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <dirent.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#include <vector>
++
++namespace kami::work_speed {
++
++class Governor {
++    using Clock = std::chrono::steady_clock;
++    std::vector<int32_t> tids_;
++    const int32_t self_ = int32_t(gettid());
++    const bool on_;
++    uint64_t field_ = 0;
++    double slept_ = 0, sum_ = 0;
++    int n_ = 0, level_ = 0;
++    bool told_ = false, refused_ = false;
++    Clock::time_point last_{}, scan_{};
++    Floor floor_;
++
++    void apply(int level) {
++        // sched_attr (linux/sched/types.h) with the load limits
++        struct { uint32_t size, policy; uint64_t flags; int32_t nice; uint32_t prio; uint64_t rt, dl, period; uint32_t min, max; } a{};
++        a.size = sizeof a;
++        a.flags = 0x08 | 0x10 | 0x20; // keep the policy, keep its parameters, set the lower limit
++        a.min = uint32_t(level);
++        for (int32_t t : tids_)
++            if (syscall(__NR_sched_setattr, t, &a, 0) != 0 && errno != ESRCH && !refused_) {
++                refused_ = true; // an old kernel or one without the limits: the game runs as before
++                std::fprintf(stderr, "kami-gc: speed: the system refuses a load limit (errno %d)\n", errno);
++            }
++        level_ = level;
++        if (level > 0 && !told_ && !refused_) {
++            told_ = true;
++            std::fprintf(stderr, "kami-gc: speed: fields run late, load limit in use (%d of 1024, %zu threads)\n", level, tids_.size());
++        }
++    }
++    void find_threads() {
++        std::vector<int32_t> now;
++        if (DIR* d = opendir("/proc/self/task")) {
++            while (dirent* e = readdir(d)) {
++                const int32_t t = std::atoi(e->d_name);
++                if (t <= 0) continue;
++                char path[64], name[32] = {0};
++                std::snprintf(path, sizeof path, "/proc/self/task/%d/comm", t);
++                if (FILE* f = std::fopen(path, "r")) { if (!std::fgets(name, sizeof name, f)) name[0] = 0; std::fclose(f); }
++                bool ours = t == self_;
++                for (const char* w : {"sagas-gx", "sagas-decode", "sagas-gpu", "sagas-render"}) ours |= !std::strncmp(name, w, std::strlen(w));
++                if (ours) now.push_back(t);
++            }
++            closedir(d);
++        }
++        std::sort(now.begin(), now.end());
++        if (now == tids_) return;
++        tids_ = now;
++        if (level_ > 0) apply(level_);
++    }
++
++public:
++    explicit Governor(const char* mode) : on_(!mode || std::strcmp(mode, "off")) {}
++    ~Governor() { if (level_ > 0) apply(0); }
++    // From the CPU thread, several times per field. `slept`: seconds asleep for pacing in total.
++    void poll(uint64_t field, double vi_hz, double speed, double slept) {
++        if (!on_ || refused_ || field == field_) return;
++        const auto t = Clock::now();
++        const uint64_t fields = field - field_;
++        const double work = (std::chrono::duration<double>(t - last_).count() - (slept - slept_)) * 1e9 / double(fields);
++        const bool good = last_ != Clock::time_point{} && field > field_ && fields <= 4 && work > 0 && work < 250e6;
++        field_ = field; last_ = t; slept_ = slept;
++        if (std::chrono::duration<double>(t - scan_).count() >= 5.0) { find_threads(); scan_ = t; }
++        const int64_t target = target_ns(vi_hz, speed);
++        if (!good || target <= 0) return;
++        sum_ += work;
++        if (++n_ < 5) return;
++        const int level = floor_.step(sum_ / n_ / double(target));
++        sum_ = 0; n_ = 0;
++        if (level != level_) apply(level);
++    }
++};
++
++} // namespace kami::work_speed
++#else
++namespace kami::work_speed {
++struct Governor { explicit Governor(const char*) {} void poll(uint64_t, double, double, double) {} };
++} // namespace kami::work_speed
++#endif
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -12,6 +12,10 @@
+ target_include_directories(test_player_order PRIVATE ../src)
+ add_test(NAME player_order COMMAND test_player_order)
+ 
++add_executable(test_work_speed work_speed.cpp)
++target_include_directories(test_work_speed PRIVATE ../src)
++add_test(NAME work_speed COMMAND test_work_speed)
++
+ add_executable(test_retrace_wait retrace_wait.cpp)
+ target_include_directories(test_retrace_wait PRIVATE ../src)
+ add_test(NAME retrace_wait COMMAND test_retrace_wait)
+--- /dev/null
++++ b/tests/work_speed.cpp
+@@ -0,0 +1,22 @@
++// SPDX-License-Identifier: GPL-3.0-only
++#include "work_speed.h"
++#include <cstdio>
++#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
++int main() {
++    using namespace kami::work_speed;
++    CHECK(target_ns(50, 1) == 16000000);
++    CHECK(target_ns(50, 2) == 8000000);
++    CHECK(target_ns(50, 0) == 0);
++    Floor f;
++    for (int i = 0; i < 100; ++i) CHECK(f.step(0.5) == 0);       // a fast device is left alone
++    CHECK(f.step(1.3) > 256);                                     // late: up at once
++    int last = f.level;
++    for (int i = 0; i < 12; ++i) { CHECK(f.step(1.3) >= last); last = f.level; }
++    CHECK(f.level == 1024);                                       // and to the top if it stays late
++    for (int i = 0; i < 50; ++i) CHECK(f.step(0.9) == 1024);      // on time without much room: stays
++    for (int i = 0; i < 4; ++i) CHECK(f.step(0.5) == 1024);       // down only after a calm stretch
++    CHECK(f.step(0.5) < 1024);
++    for (int i = 0; i < 200; ++i) f.step(0.5);
++    CHECK(f.level == 0);
++    std::puts("ok");
++}

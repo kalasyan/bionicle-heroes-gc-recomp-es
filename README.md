@@ -42,6 +42,9 @@ by them, so please report its problems here and not to them.
 - The first controller you use is player 1 and the next one player 2 (`patches/host-z-player-order.patch`). Some handhelds always list a virtual
   controller that nobody holds, and it took player 1's place from the console's own buttons. If you change to another controller
   while you play, it is player 2 until you restart the game.
+- When the game falls behind, the Android app asks the system for a higher minimum processor speed, and only as much as the game needs
+  (`patches/host-z-speed.patch`). Some systems don't allow it, such as the
+  AYN Thor's; there the game runs as before.
 - Its own Android package name, so it installs beside the original.
 
 The first game, for its European disc, is in [bionicle-gc-recomp-eu](https://github.com/kalasyan/bionicle-gc-recomp-eu).
@@ -56,7 +59,7 @@ You need Android 11 or newer on a 64-bit ARM device with Vulkan 1.1, and your ow
 
 ## Status
 
-**Playable on Android** (version 0.1.2, tried on an AYN Thor and an AYANEO KONKR Pocket FIT).
+**Playable on Android** (version 0.1.3, tried on an AYN Thor and an AYANEO KONKR Pocket FIT).
 
 | | |
 | :--- | :--- |
